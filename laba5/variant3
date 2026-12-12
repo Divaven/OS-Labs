@@ -1,0 +1,119 @@
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <time.h>
+#include <limits.h>
+
+void search(const char *path, FILE *out,
+            long long min, long long max,
+            const char *date1, const char *date2) {
+
+    DIR *dir = opendir(path);
+
+    if (dir == NULL) {
+        perror(path);
+        return;
+    }
+
+    struct dirent *entry;
+
+    while ((entry = readdir(dir)) != NULL) {
+
+        if (strcmp(entry->d_name, ".") == 0 ||
+            strcmp(entry->d_name, "..") == 0) {
+            continue;
+        }
+
+        char fullpath[PATH_MAX];
+
+        if (snprintf(fullpath, sizeof(fullpath),
+                     "%s/%s", path, entry->d_name)
+                     >= sizeof(fullpath)) {
+            continue;
+        }
+
+        struct statx info;
+
+        if (statx(AT_FDCWD, fullpath,
+                  AT_SYMLINK_NOFOLLOW,
+                  STATX_BASIC_STATS | STATX_BTIME,
+                  &info) != 0) {
+            perror(fullpath);
+            continue;
+        }
+
+        if (S_ISDIR(info.stx_mode)) {
+            search(fullpath, out, min, max,
+                   date1, date2);
+        }
+
+        else if (S_ISREG(info.stx_mode)) {
+
+            long long size = info.stx_size;
+
+            if (size < min || size > max) {
+                continue;
+            }
+
+            if (!(info.stx_mask & STATX_BTIME)) {
+                continue;
+            }
+
+            time_t created = info.stx_btime.tv_sec;
+            char date[20];
+
+            strftime(date, sizeof(date),
+                     "%Y-%m-%d", localtime(&created));
+
+            if (strcmp(date, date1) >= 0 &&
+                strcmp(date, date2) <= 0) {
+
+                printf("%s | %lld bytes | %s\n",
+                       fullpath, size, date);
+
+                fprintf(out, "%s | %lld bytes | %s\n",
+                        fullpath, size, date);
+            }
+        }
+    }
+
+    closedir(dir);
+}
+
+int main(int argc, char *argv[]) {
+
+    if (argc != 7) {
+        printf("Usage: %s directory output min max date1 date2\n",
+               argv[0]);
+        return 1;
+    }
+
+    long long min = atoll(argv[3]);
+    long long max = atoll(argv[4]);
+
+    if (min < 0 || max < min ||
+        strcmp(argv[5], argv[6]) > 0) {
+        printf("Invalid range\n");
+        return 1;
+    }
+
+    FILE *out = fopen(argv[2], "w");
+
+    if (out == NULL) {
+        perror("Output file error");
+        return 1;
+    }
+
+    search(argv[1], out, min, max,
+           argv[5], argv[6]);
+
+    fclose(out);
+
+    printf("Search completed\n");
+
+    return 0;
+}
