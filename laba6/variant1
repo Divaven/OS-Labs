@@ -1,0 +1,105 @@
+#define _GNU_SOURCE
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <pthread.h>
+#include <unistd.h>
+#include <math.h>
+#include <string.h>
+
+typedef struct {
+    double x;
+    int j;
+    double result;
+} ThreadData;
+
+void *calculate_term(void *arg) {
+    ThreadData *data = (ThreadData *)arg;
+
+    printf("START: PID=%d TID=%d j=%d\n",
+           getpid(), gettid(), data->j);
+
+    usleep(100000);
+
+    double term = data->x;
+
+    for (int m = 1; m <= data->j; m++) {
+        term *= -data->x * data->x /
+                ((2.0 * m) * (2.0 * m + 1));
+    }
+
+    data->result = term;
+
+    printf("END: PID=%d TID=%d j=%d result=%.10f\n",
+           getpid(), gettid(), data->j,
+           data->result);
+
+    return NULL;
+}
+
+int main() {
+    int K, N, n;
+
+    printf("Enter K, N, n: ");
+
+    if (scanf("%d %d %d", &K, &N, &n) != 3 ||
+        K <= 0 || N <= 0 || n <= 0) {
+        printf("Invalid input\n");
+        return 1;
+    }
+
+    FILE *file = fopen("results.txt", "w");
+
+    if (file == NULL) {
+        perror("fopen");
+        return 1;
+    }
+
+    pthread_t threads[n];
+    ThreadData data[n];
+
+    printf("Main PID=%d TID=%d\n",
+           getpid(), gettid());
+
+    for (int i = 0; i < K; i++) {
+        double x = 2.0 * M_PI * i / N;
+        double sum = 0.0;
+
+        printf("\ni=%d x=%.6f\n", i, x);
+
+        for (int j = 0; j < n; j++) {
+            data[j].x = x;
+            data[j].j = j;
+
+            int rc = pthread_create(
+                &threads[j], NULL,
+                calculate_term, &data[j]
+            );
+
+            if (rc != 0) {
+                fprintf(stderr, "%s\n", strerror(rc));
+
+                for (int m = 0; m < j; m++) {
+                    pthread_join(threads[m], NULL);
+                }
+
+                fclose(file);
+                return 1;
+            }
+        }
+
+        for (int j = 0; j < n; j++) {
+            pthread_join(threads[j], NULL);
+            sum += data[j].result;
+        }
+
+        printf("y[%d] = %.10f\n", i, sum);
+        fprintf(file, "y[%d] = %.10f\n", i, sum);
+    }
+
+    fclose(file);
+
+    printf("\nResults saved to results.txt\n");
+
+    return 0;
+}
