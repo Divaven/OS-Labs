@@ -1,0 +1,81 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <sys/time.h>
+#include <time.h>
+
+void print_info(const char *name) {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+
+    struct tm *t = localtime(&tv.tv_sec);
+
+    printf("%s: PID=%d PPID=%d Time=%02d:%02d:%02d:%03ld\n",
+           name,
+           getpid(),
+           getppid(),
+           t->tm_hour,
+           t->tm_min,
+           t->tm_sec,
+           tv.tv_usec / 1000);
+
+    fflush(stdout);
+}
+
+int main() {
+    pid_t pid1, pid2;
+
+    pid1 = fork();
+
+    if (pid1 == -1) {
+        perror("fork");
+        return 1;
+    }
+
+    if (pid1 == 0) {
+        for (int i = 0; i < 10; i++) {
+            print_info("Child 1");
+            usleep(100000);
+        }
+
+        return 0;
+    }
+
+    pid2 = fork();
+
+    if (pid2 == -1) {
+        perror("fork");
+        waitpid(pid1, NULL, 0);
+        return 1;
+    }
+
+    if (pid2 == 0) {
+        for (int i = 0; i < 10; i++) {
+            print_info("Child 2");
+            usleep(100000);
+        }
+
+        return 0;
+    }
+
+    printf("\nProcess list:\n");
+    fflush(stdout);
+
+    system("ps -x");
+
+    printf("\nProcesses execution:\n");
+
+    for (int i = 0; i < 10; i++) {
+        print_info("Parent ");
+        usleep(100000);
+    }
+
+    waitpid(pid1, NULL, 0);
+    waitpid(pid2, NULL, 0);
+
+    printf("\nAll child processes completed\n");
+
+    return 0;
+}
